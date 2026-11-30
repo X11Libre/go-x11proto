@@ -19,14 +19,14 @@ import (
 func (c *X11Conn) CheckRequest(req base.Request) error {
 	c.writeMu.Lock()
 
-	// encode both requests (validating length) before allocating any sequence
-	// numbers, so a rejection here cannot desync the connection.
-	reqBytes, err := c.encodeRequest(req)
+	// Encode both requests before allocating sequence numbers. The checked
+	// request may carry FDs; the barrier never does.
+	reqBytes, reqFDs, err := c.encodeRequest(req)
 	if err != nil {
 		c.writeMu.Unlock()
 		return c.errorF("CheckRequest(): %w", err)
 	}
-	barrierBytes, err := c.encodeRequest(&request.GetInputFocusRequest{})
+	barrierBytes, _, err := c.encodeRequest(&request.GetInputFocusRequest{})
 	if err != nil {
 		c.writeMu.Unlock()
 		return c.errorF("CheckRequest(): %w", err)
@@ -46,13 +46,13 @@ func (c *X11Conn) CheckRequest(req base.Request) error {
 	c.pending[seq] = pr
 	c.pendingMu.Unlock()
 
-	if _, err := c.conn.Write(reqBytes); err != nil {
+	if err := c.writeRequest(reqBytes, reqFDs); err != nil {
 		c.removePending(seq)
 		c.writeMu.Unlock()
 		return c.errorF("CheckRequest(): %w", err)
 	}
 
-	// round-trip barrier so we know req has been fully processed
+	// The barrier reply proves req was processed before it.
 	bseq := c.nextSeq
 	c.nextSeq++
 	bpr := &pendingRequest{
@@ -64,7 +64,7 @@ func (c *X11Conn) CheckRequest(req base.Request) error {
 	c.pending[bseq] = bpr
 	c.pendingMu.Unlock()
 
-	if _, err := c.conn.Write(barrierBytes); err != nil {
+	if err := c.writeRequest(barrierBytes, nil); err != nil {
 		c.removePending(seq)
 		c.removePending(bseq)
 		c.writeMu.Unlock()
@@ -75,7 +75,7 @@ func (c *X11Conn) CheckRequest(req base.Request) error {
 	select {
 	case <-bpr.replyCh:
 	case <-bpr.errCh:
-		// the barrier itself should not error; fall through and report req's
+		// The barrier itself should not error; report req's error below.
 	case <-bpr.done:
 		c.removePending(seq)
 		return c.errorF("CheckRequest(): request cancelled")
@@ -85,8 +85,6 @@ func (c *X11Conn) CheckRequest(req base.Request) error {
 		return c.errorF("CheckRequest(): timeout")
 	}
 
-	// the barrier reply means req was processed before it (readLoop is in order),
-	// so any error for req is already in pr.errCh.
 	c.removePending(seq)
 	select {
 	case err := <-pr.errCh:
