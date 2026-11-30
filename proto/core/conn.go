@@ -26,7 +26,7 @@ type X11Conn struct {
 	// DebugRequests logs every outgoing request (type, seq, fields) to stderr.
 	DebugRequests bool
 
-	conn      net.Conn
+	conn      x11Socket
 	writeMu   sync.Mutex
 	nextSeq   base.CARD16
 	nextID    base.CARD32
@@ -93,14 +93,21 @@ func NewConnWithAuth(display_name string, be bool, authorityPath string, authPro
 	// Resolve auth credentials.
 	protoName, cookie := resolveAuth(display, authorityPath, authProto, authData)
 
-	conn, err := net.Dial(display.DialInfo())
+	network, address := display.DialInfo()
+	conn, err := net.Dial(network, address)
 	if err != nil {
 		return nil, MakeX11ConnErrorF("failed to connect to X11 display: %s: %w", display_name, err)
 	}
 
+	socket, err := wrapX11Socket(network, conn)
+	if err != nil {
+		conn.Close()
+		return nil, MakeX11ConnErrorF("failed to initialize X11 socket for %s: %w", display_name, err)
+	}
+
 	c := &X11Conn{
 		BE:             be,
-		conn:           conn,
+		conn:           socket,
 		pending:        make(map[base.CARD16]*pendingRequest),
 		eventCh:        make(chan events.Event, 256),
 		errorCh:        make(chan error, 16),
