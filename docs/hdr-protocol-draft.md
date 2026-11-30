@@ -192,3 +192,25 @@ implicitly during implementation:
   implementation and makes no claim that an HDR-capable server currently
   exists.
 
+## 7. Output configuration API direction (owner-approved direction, 2026-11-30)
+
+The output-configuration API should be part of the same versioned Color Management extension, using typed requests and replies. Do not implement HDR output configuration by writing generic RandR output properties or by exposing raw DRM property IDs to clients.
+
+RandR remains useful for output identity, geometry, modes, and read-only presentation of discovered capabilities/effective state. The versioned Color Management API is the authoritative control surface for the color-specific output configuration.
+
+Conceptual operations (names are descriptive only; no wire names/opcodes/layouts are assigned):
+
+- `QueryOutputCapabilities`: discover the color spaces, EOTFs, component depths and other output modes the complete active backend can actually use, constrained by sink capabilities.
+- `GetOutputConfiguration`: retrieve the currently requested and successfully committed color configuration, with enough state/generation information to distinguish it from a pending request.
+- `SetOutputConfiguration`: submit a typed per-output configuration transaction. The server validates the requested combination against the current mode, sink, DDX and KMS capabilities, then commits the relevant backend state atomically. The new state becomes visible only after a successful commit; validation or commit failure leaves the prior working configuration intact.
+
+Mode timing remains under the existing RandR mode model. This API direction concerns color-specific output state such as output colorspace, EOTF and component depth; exact fields, enum values, units, privilege model, request/reply ABI and transaction-generation semantics remain to be designed.
+
+The API must distinguish:
+- sink capabilities discovered from EDID;
+- the persistent selected output configuration;
+- final composed-frame HDR metadata associated with a particular physical presentation.
+
+The last item is **not** part of the persistent output configuration. Its authority, aggregation policy for mixed SDR/HDR content, and association with Present/physical flips remain open decisions. Do not add a mutable per-output "current frame metadata" setter or infer final-frame metadata by copying EDID or a source window's metadata.
+
+This is an approved API direction, not wire-ABI approval or implementation authorization. The XTS test plan should eventually cover capability discovery, valid/invalid configuration requests, unsupported combinations, atomic failure/rollback and state readback. Those live protocol tests remain gated by `XTS_HDR=1` until a real HDR-capable Xserver is available.
