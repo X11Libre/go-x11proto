@@ -3,12 +3,17 @@
 package core
 
 import (
+	"bytes"
+	"encoding/binary"
+	"errors"
 	"io"
 	"net"
 	"os"
 	"path/filepath"
 	"syscall"
 	"testing"
+
+	"golang.org/x/sys/unix"
 )
 
 func unixConnPair(t *testing.T) (*net.UnixConn, *net.UnixConn) {
@@ -146,5 +151,205 @@ func TestUnixFDSocketValidateFDs(t *testing.T) {
 	}
 	if err := socket.ValidateFDs(make([]int, maxFDsPerWrite+1)); err == nil {
 		t.Fatal("ValidateFDs accepted too many descriptors")
+	}
+}
+
+func TestUnixFDSocketReadFDsFIFO(t *testing.T) {
+	client, server := unixConnPair(t)
+	defer client.Close()
+	defer server.Close()
+
+	sender := &unixFDSocket{UnixConn: client}
+	receiver := &unixFDSocket{UnixConn: server}
+	first, err := os.CreateTemp(t.TempDir(), "first-fd")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer first.Close()
+	second, err := os.CreateTemp(t.TempDir(), "second-fd")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer second.Close()
+	third, err := os.CreateTemp(t.TempDir(), "third-fd")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer third.Close()
+	if err := first.Truncate(1); err != nil {
+		t.Fatal(err)
+	}
+	if err := second.Truncate(2); err != nil {
+		t.Fatal(err)
+	}
+	if err := third.Truncate(3); err != nil {
+		t.Fatal(err)
+	}
+
+	if _, err := sender.WriteWithFDs([]byte{1, 2, 3, 4}, []int{int(first.Fd()), int(second.Fd())}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := sender.WriteWithFDs([]byte{5, 6, 7, 8}, []int{int(third.Fd())}); err != nil {
+		t.Fatal(err)
+	}
+
+	wire := make([]byte, 8)
+	if _, err := io.ReadFull(receiver, wire); err != nil {
+		t.Fatal(err)
+	}
+	if !bytes.Equal(wire, []byte{1, 2, 3, 4, 5, 6, 7, 8}) {
+		t.Fatalf("received bytes %v, want [1 2 3 4 5 6 7 8]", wire)
+	}
+
+	x11 := &X11Conn{conn: receiver}
+	fds, err := x11.ReadFDs(3)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer closeTestFDs(fds)
+	if len(fds) != 3 {
+		t.Fatalf("received %d FDs, want 3", len(fds))
+	}
+	for i, wantSize := range []int64{1, 2, 3} {
+		var stat syscall.Stat_t
+		if err := syscall.Fstat(fds[i], &stat); err != nil {
+			t.Fatalf("received FD %d is invalid: %v", i, err)
+		}
+		if stat.Size != wantSize {
+			t.Fatalf("received FD %d has size %d, want %d", i, stat.Size, wantSize)
+		}
+	}
+}
+
+func TestUnixFDSocketReadFDsInsufficientDoesNotConsume(t *testing.T) {
+	client, server := unixConnPair(t)
+	defer client.Close()
+	defer server.Close()
+
+	sender := &unixFDSocket{UnixConn: client}
+	receiver := &unixFDSocket{UnixConn: server}
+	file, err := os.CreateTemp(t.TempDir(), "queued-fd")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer file.Close()
+
+	if _, err := sender.WriteWithFDs([]byte{42}, []int{int(file.Fd())}); err != nil {
+		t.Fatal(err)
+	}
+	var wire [1]byte
+	if _, err := io.ReadFull(receiver, wire[:]); err != nil {
+		t.Fatal(err)
+	}
+	x11 := &X11Conn{conn: receiver}
+	if _, err := x11.ReadFDs(2); !errors.Is(err, ErrInsufficientFDs) {
+		t.Fatalf("ReadFDs(2) error = %v, want ErrInsufficientFDs", err)
+	}
+	fds, err := x11.ReadFDs(1)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer closeTestFDs(fds)
+	if len(fds) != 1 {
+		t.Fatalf("ReadFDs(1) returned %d FDs, want 1", len(fds))
+	}
+}
+
+func TestUnixFDSocketCloseClosesUnconsumedFDs(t *testing.T) {
+	client, server := unixConnPair(t)
+	defer client.Close()
+	defer server.Close()
+
+	sender := &unixFDSocket{UnixConn: client}
+	receiver := &unixFDSocket{UnixConn: server}
+	file, err := os.CreateTemp(t.TempDir(), "queued-fd")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer file.Close()
+
+	if _, err := sender.WriteWithFDs([]byte{42}, []int{int(file.Fd())}); err != nil {
+		t.Fatal(err)
+	}
+	var wire [1]byte
+	if _, err := io.ReadFull(receiver, wire[:]); err != nil {
+		t.Fatal(err)
+	}
+
+	receiver.fdMu.Lock()
+	if len(receiver.recvFDs) != 1 {
+		receiver.fdMu.Unlock()
+		t.Fatalf("queued %d FDs, want 1", len(receiver.recvFDs))
+	}
+	receivedFD := receiver.recvFDs[0]
+	receiver.fdMu.Unlock()
+
+	x11 := &X11Conn{conn: receiver}
+	x11.Close()
+	if _, err := x11.ReadFDs(1); !errors.Is(err, net.ErrClosed) {
+		t.Fatalf("ReadFDs after close error = %v, want net.ErrClosed", err)
+	}
+	if _, err := unix.FcntlInt(uintptr(receivedFD), unix.F_GETFD, 0); err == nil {
+		t.Fatalf("unconsumed received FD %d remained open after connection close", receivedFD)
+	}
+}
+
+func TestUnixFDSocketReadFDsRejectsInvalidCount(t *testing.T) {
+	client, server := unixConnPair(t)
+	defer client.Close()
+	defer server.Close()
+	receiver := &unixFDSocket{UnixConn: server}
+
+	x11 := &X11Conn{conn: receiver}
+	if _, err := x11.ReadFDs(-1); !errors.Is(err, ErrInvalidFDCount) {
+		t.Fatalf("ReadFDs(-1) error = %v, want ErrInvalidFDCount", err)
+	}
+	fds, err := x11.ReadFDs(0)
+	if err != nil || len(fds) != 0 {
+		t.Fatalf("ReadFDs(0) = %v, %v; want empty slice and nil", fds, err)
+	}
+}
+
+func TestX11ConnReadFDsFromReply(t *testing.T) {
+	c, server := newRequestFDTestConn(t)
+	go c.readLoop()
+	file := newRequestFDTestFile(t)
+
+	serverResult := make(chan error, 1)
+	go func() {
+		_, fds, err := readSocketWrite(server, 4)
+		closeTestFDs(fds)
+		if err != nil {
+			serverResult <- err
+			return
+		}
+		reply := make([]byte, 32)
+		reply[0] = 1
+		binary.LittleEndian.PutUint16(reply[2:4], 1)
+		n, _, err := server.WriteMsgUnix(reply, unix.UnixRights(int(file.Fd())), nil)
+		if err == nil && n != len(reply) {
+			err = io.ErrShortWrite
+		}
+		serverResult <- err
+	}()
+
+	if _, err := c.SendAndWait(requestFDTestRequest{}); err != nil {
+		t.Fatalf("SendAndWait: %v", err)
+	}
+	if err := <-serverResult; err != nil {
+		t.Fatal(err)
+	}
+
+	fds, err := c.ReadFDs(1)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer closeTestFDs(fds)
+	if len(fds) != 1 {
+		t.Fatalf("ReadFDs returned %d FDs, want 1", len(fds))
+	}
+	var stat syscall.Stat_t
+	if err := syscall.Fstat(fds[0], &stat); err != nil {
+		t.Fatalf("reply FD is invalid: %v", err)
 	}
 }
