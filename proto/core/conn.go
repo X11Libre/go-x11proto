@@ -410,7 +410,7 @@ func (c *X11Conn) Send(req base.Request) (base.CARD16, error) {
 
 	// encode (and validate) before consuming a sequence number, so a rejected
 	// request does not desync our request count from the server's.
-	b, err := c.encodeRequest(req)
+	b, fds, err := c.encodeRequest(req)
 	if err != nil {
 		return 0, c.errorF("Send(): %w", err)
 	}
@@ -427,10 +427,24 @@ func (c *X11Conn) Send(req base.Request) (base.CARD16, error) {
 		log.Printf("=> [seq %d] %T %+v", seq, req, req)
 	}
 
-	if _, err := c.conn.Write(b); err != nil {
+	if err := c.writeRequest(b, fds); err != nil {
 		return 0, c.errorF("Send(): %w", err)
 	}
 	return seq, nil
+}
+
+// writeRequest sends one complete encoded request with its associated
+// descriptors. A partial write leaves the X11 byte stream unusable, so close
+// the connection rather than risk parsing a later request as its remainder.
+func (c *X11Conn) writeRequest(data []byte, fds []int) error {
+	n, err := c.conn.WriteWithFDs(data, fds)
+	if err == nil && n != len(data) {
+		err = io.ErrShortWrite
+	}
+	if err != nil {
+		c.closeWithError(err)
+	}
+	return err
 }
 
 func (c *X11Conn) SendAndWait(req base.Request) (*base.ReplyReader, error) {
@@ -446,7 +460,7 @@ func (c *X11Conn) SendAndWait(req base.Request) (*base.ReplyReader, error) {
 		return nil, c.errorF("SendAndWait(): connection closed")
 	}
 
-	b, err := c.encodeRequest(req)
+	b, fds, err := c.encodeRequest(req)
 	if err != nil {
 		c.writeMu.Unlock()
 		return nil, c.errorF("SendAndWait(): %w", err)
@@ -479,7 +493,7 @@ func (c *X11Conn) SendAndWait(req base.Request) (*base.ReplyReader, error) {
 		log.Printf("=> [seq %d] %T %+v", seq, req, req)
 	}
 
-	if _, err := c.conn.Write(b); err != nil {
+	if err := c.writeRequest(b, fds); err != nil {
 		c.removePending(seq)
 		c.writeMu.Unlock()
 		return nil, c.errorF("SendAndWait(): %w", err)
@@ -515,7 +529,7 @@ type ReplyIterator struct {
 func (c *X11Conn) SendAndIterate(req base.Request) (*ReplyIterator, error) {
 	c.writeMu.Lock()
 
-	b, err := c.encodeRequest(req)
+	b, fds, err := c.encodeRequest(req)
 	if err != nil {
 		c.writeMu.Unlock()
 		return nil, c.errorF("SendAndIterate(): %w", err)
@@ -543,7 +557,7 @@ func (c *X11Conn) SendAndIterate(req base.Request) (*ReplyIterator, error) {
 		log.Printf("=> [seq %d] %T %+v (multi)", seq, req, req)
 	}
 
-	if _, err := c.conn.Write(b); err != nil {
+	if err := c.writeRequest(b, fds); err != nil {
 		c.removePending(seq)
 		c.writeMu.Unlock()
 		return nil, c.errorF("SendAndIterate(): %w", err)
@@ -675,15 +689,20 @@ func (c *X11Conn) Close() {
 	c.closeWithError(nil)
 }
 
-// encodeRequest serialises req to its wire bytes and validates its length. It
-// allocates no sequence number and writes nothing, so a rejection here (e.g. an
-// over-long request) leaves the connection untouched — callers must encode
-// before allocating a sequence number, or the server's request count would
-// drift from ours and desync replies.
-func (c *X11Conn) encodeRequest(req base.Request) ([]byte, error) {
+// requestFDProvider is implemented by requests that carry Unix file descriptors.
+type requestFDProvider interface {
+	FileDescriptors() []int
+}
+
+// encodeRequest serialises req, validates its length and any associated file
+// descriptors. It allocates no sequence number and writes nothing, so a
+// rejection leaves the connection untouched — callers must encode before
+// allocating a sequence number, or the server's request count would drift
+// from ours and desync replies.
+func (c *X11Conn) encodeRequest(req base.Request) ([]byte, []int, error) {
 	writer := base.MakeRequestWriter(c.BE)
 	if err := req.WriteInto(&writer); err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 	b := writer.ToBytes()
 	// The normal 16-bit length field counts 4-byte units; a request over 0xffff
@@ -695,18 +714,25 @@ func (c *X11Conn) encodeRequest(req base.Request) ([]byte, error) {
 	big := false
 	if units > 0xffff {
 		if !c.bigReqEnabled {
-			return nil, c.errorF("request %T is %d units; exceeds 65535 and BIG-REQUESTS is unavailable", req, units)
+			return nil, nil, c.errorF("request %T is %d units; exceeds 65535 and BIG-REQUESTS is unavailable", req, units)
 		}
 		big = true
 		final = units + 1 // the inserted 32-bit length word adds one unit
 	}
 	if final > c.maxReqUnits {
-		return nil, c.errorF("request %T is %d units, exceeds the server maximum of %d", req, final, c.maxReqUnits)
+		return nil, nil, c.errorF("request %T is %d units, exceeds the server maximum of %d", req, final, c.maxReqUnits)
 	}
 	if big {
 		b = encodeBigRequest(b, c.BE)
 	}
-	return b, nil
+	var fds []int
+	if provider, ok := req.(requestFDProvider); ok {
+		fds = provider.FileDescriptors()
+		if err := c.conn.ValidateFDs(fds); err != nil {
+			return nil, nil, c.errorF("request %T: %w", req, err)
+		}
+	}
+	return b, fds, nil
 }
 
 // encodeBigRequest rewrites a normally-encoded request into BIG-REQUESTS form:
