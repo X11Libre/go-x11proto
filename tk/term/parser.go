@@ -85,9 +85,9 @@ type Parser struct {
 	// 0 = ASCII (default), 1 = DEC Special Graphics, 255 = user-preferred (ignored).
 	// activeCharset tracks which of G0-G3 is currently active (0=G0, 1=G1, 2=G2, 3=G3).
 	// Initially G0 is active; SO (0x0E) switches to G1, SI (0x0F) switches back to G0.
-	charsetSlot    byte
-	charsets       [4]byte
-	activeCharset  byte
+	charsetSlot   byte
+	charsets      [4]byte
+	activeCharset byte
 }
 
 type pstate int

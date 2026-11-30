@@ -8,8 +8,8 @@ import (
 	"github.com/X11Libre/go-x11proto/proto/base"
 	proto_core "github.com/X11Libre/go-x11proto/proto/core"
 	tk_core "github.com/X11Libre/go-x11proto/tk/core"
-	tk_render "github.com/X11Libre/go-x11proto/tk/render"
 	"github.com/X11Libre/go-x11proto/tk/font/ttf"
+	tk_render "github.com/X11Libre/go-x11proto/tk/render"
 )
 
 // Attach opens an X window on the given display ("" means $DISPLAY) and

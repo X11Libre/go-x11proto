@@ -17,8 +17,8 @@ import (
 
 	proto_core "github.com/X11Libre/go-x11proto/proto/core"
 	tk_core "github.com/X11Libre/go-x11proto/tk/core"
-	tk_render "github.com/X11Libre/go-x11proto/tk/render"
 	"github.com/X11Libre/go-x11proto/tk/font/ttf"
+	tk_render "github.com/X11Libre/go-x11proto/tk/render"
 	"github.com/X11Libre/go-x11proto/tk/term"
 )
 
@@ -34,7 +34,7 @@ const DefaultTitle = "termctl"
 type TermHandle struct {
 	mu sync.Mutex
 
-	t   *term.Term
+	t *term.Term
 
 	name string
 	id   string // stable id for the lifetime of the handle

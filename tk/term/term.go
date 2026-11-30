@@ -59,9 +59,9 @@ type Term struct {
 	AARender     *tk_render.Render
 	FgRGB, BgRGB [3]byte
 
-	Shell    string
+	Shell     string
 	ShellArgs []string
-	ExtraEnv []string
+	ExtraEnv  []string
 
 	OnTitle func(string)
 	OnExit  func(error)

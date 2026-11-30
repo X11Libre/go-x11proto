@@ -170,9 +170,9 @@ func TestInitTermDefaultsToCellSize(t *testing.T) {
 
 func TestInitTermScrollbackCapSemantics(t *testing.T) {
 	cases := []struct {
-		name     string
-		cap      int
-		wantCap  int
+		name    string
+		cap     int
+		wantCap int
 	}{
 		{"default (0)", 0, defaultScrollbackCap},
 		{"explicit", 500, 500},
