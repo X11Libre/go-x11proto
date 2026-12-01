@@ -217,7 +217,7 @@ The API must distinguish:
 - the persistent selected output configuration;
 - final composed-frame HDR metadata associated with a particular physical presentation.
 
-The last item is **not** part of the persistent output configuration. Its authority, aggregation policy for mixed SDR/HDR content, and association with Present/physical flips remain open decisions. Do not add a mutable per-output "current frame metadata" setter or infer final-frame metadata by copying EDID or a source window's metadata.
+The last item is **not** part of the persistent output configuration. The owner-approved authority is the compositor that has negotiated the color-managed handoff; the Xserver validates and binds its metadata atomically to the physical presentation. Dynamic metadata is deferred from v1. The mixed SDR/HDR aggregation policy remains open. A preferred one-shot companion request for Present association is proposed in §9, but its exact ABI and internal Present-to-DDX plumbing remain open. Do not add a mutable per-output "current frame metadata" setter or infer final-frame metadata by copying EDID or a source window's metadata.
 
 This is an approved API direction, not wire-ABI approval or implementation authorization. The durable owner-decision record is `metux/wormhole-0` PR #4 (`decisions/2026-11-30--hdr-versioned-output-configuration-api.md`). The XTS test plan should eventually cover capability discovery, valid/invalid configuration requests, unsupported combinations, atomic failure/rollback and state readback. Those live protocol tests remain gated by `XTS_HDR=1` until a real HDR-capable Xserver is available.
 
