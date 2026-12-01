@@ -423,3 +423,21 @@ independently per CRTC; per-CRTC metadata association remains open.
 
 These are design blockers and test requirements, not wire-ABI approval or
 implementation authorization.
+
+
+### Conservative v1 eligibility candidate
+
+The normative spec §30.48 records a possible fail-closed v1 boundary, still
+awaiting owner decision: metadata-bearing Present requests proceed only when
+the Present core selected a direct flip. If direct flip is unavailable, the
+request is completed as Skip before copying pixels or entering TearFree's fake
+flip path. If the DDX/KMS direct-flip callback rejects the request, it must
+complete as Skip rather than falling back to an untagged copy. The modesetting
+path must also require atomic KMS. This reuses the existing Present
+`present_vblank_scrap()` / `present_execute_post()` skip and idle lifecycle.
+
+This would defer TearFree metadata presentation in v1 while leaving ordinary
+TearFree behavior unchanged. Whether multi-CRTC partial success is accepted
+per CRTC or metadata-bearing Present is initially restricted to one CRTC
+remains an owner decision. This is a conservative candidate, not an approved
+implementation boundary.
