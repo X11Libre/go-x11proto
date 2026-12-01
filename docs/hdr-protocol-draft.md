@@ -176,10 +176,9 @@ implicitly during implementation:
    non-finite/out-of-range FP16 policy.
 6. Output configuration API: RandR properties or versioned color-management
    requests; supported Colorspace/max-bpc discovery and fallback.
-7. Who supplies and authorizes final composed-frame metadata, and how it is
-   associated with the exact Present/physical flip across clones, multi-CRTC
-   and TearFree.
-8. Whether dynamic metadata is in v1 or deferred to a later version.
+7. Mixed SDR/HDR aggregation and tone-mapping policy for the final composed frame.
+8. Exact public request/API, compositor authorization model, frame token and
+   Present/physical-flip association mechanism for final-frame metadata.
 
 ## 6. Current implementation checkpoint
 
@@ -214,3 +213,35 @@ The API must distinguish:
 The last item is **not** part of the persistent output configuration. Its authority, aggregation policy for mixed SDR/HDR content, and association with Present/physical flips remain open decisions. Do not add a mutable per-output "current frame metadata" setter or infer final-frame metadata by copying EDID or a source window's metadata.
 
 This is an approved API direction, not wire-ABI approval or implementation authorization. The durable owner-decision record is `metux/wormhole-0` PR #4 (`decisions/2026-11-30--hdr-versioned-output-configuration-api.md`). The XTS test plan should eventually cover capability discovery, valid/invalid configuration requests, unsupported combinations, atomic failure/rollback and state readback. Those live protocol tests remain gated by `XTS_HDR=1` until a real HDR-capable Xserver is available.
+
+
+## 8. Final composed-frame metadata authority (owner-approved direction, 2026-12-01)
+
+When a compositor explicitly negotiates the color-managed handoff, it supplies
+metadata describing the final composed frame. The Xserver validates the
+metadata and remains responsible for applying it to KMS, associating it
+atomically with the exact physical framebuffer presentation/flip.
+
+Without a negotiated color-managed compositor, the Xserver supplies final-frame
+metadata only when its own output path owns and can determine the final frame
+semantics. It must not infer frame metadata from EDID sink capabilities or an
+arbitrary source window. If it cannot establish valid metadata, it uses a safe
+non-HDR signaling/fallback path.
+
+Dynamic metadata is deferred from v1. The mixed SDR/HDR aggregation and
+tone-mapping policy remains open; compositor authority does not decide how
+multiple source windows are combined.
+
+Metadata must be immutable state captured for the frame it describes, not a
+mutable per-output “latest metadata” slot. It must follow queued flips,
+multi-CRTC fan-out, clone outputs and TearFree fake-to-physical flip deferral.
+The KMS metadata blob must be committed atomically with the framebuffer/plane
+state for that physical presentation. Failed validation or atomic commit must
+not publish the new metadata as effective state.
+
+Still open: exact public API operation, compositor authorization/ownership
+rules, frame token and Present association mechanism, and wire ABI. This
+decision is not implementation authorization.
+
+Durable decision record:
+metux/wormhole-0:decisions/2026-12-01--hdr-final-frame-metadata-authority.md.
