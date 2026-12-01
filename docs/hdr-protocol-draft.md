@@ -363,3 +363,63 @@ and DRM blob lifetime.
 Live HDR XTS remains gated by `XTS_HDR=1` and requires a genuinely
 HDR-capable Xserver. Do not invent a wire test before the request ABI is
 approved.
+
+
+## 10. Current-source audit constraints (2026-12-01)
+
+The normative source audit is recorded in
+`metux/wormhole-0:X11LIBRE_HDR_COLOR_MANAGEMENT_SPEC.md` §30.47.
+The following details refine §9 and must be preserved by later protocol and
+implementation work.
+
+### Present metadata accessor
+
+The internal Present event ID is assigned before scheduling. A direct-flip
+callback runs while its `present_vblank` is on `present_flip_queue`, but the
+TearFree fake-flip callback runs after the vblank has been unlinked and before
+it is reinserted on `present_exec_queue`. An accessor that only searches the
+global queues will therefore fail for TearFree.
+
+A candidate is a private, synchronous callback-context pointer in
+`present_screen_priv`, scoped around both DDX `present_flip()` calls. An
+additive accessor validates the 64-bit event ID and copies the immutable,
+bounded metadata into DDX-owned storage. It must not return a borrowed pointer
+whose lifetime ends when the callback returns. Do not extend the
+driver-facing `present_screen_info` structure without a separately reviewed,
+version-aware ABI design.
+
+### TearFree eligibility is not sufficient for safe metadata commit
+
+The existing FIFO snapshots `trf->flip_seq` into each fake Present event:
+zero means eligible for the next physical flip; nonzero means defer. On
+successful physical completion, zero entries are retired in FIFO order and
+nonzero entries are reset to zero for the following generation. Multiple
+eligible Presents can therefore coalesce into one physical frame; the last
+eligible metadata is the candidate only when it describes the complete
+post-update frame.
+
+However, current abort/failure paths are not metadata-safe. TearFree abort-all
+uses the normal completion callback because pixel updates have already been
+blitted. If the physical flip cannot be queued or is aborted, the fallback
+copies damage into the current front buffer without a framebuffer flip, yet
+the fake Present events still complete normally. A Present completion on this
+path does not prove that metadata was committed with a physical frame.
+Metadata-bearing TearFree Presents must remain blocked until a safe failure
+and non-HDR transition policy is designed. The current fake-event FIFO is
+also tracked on the reference CRTC, while physical TearFree flips run
+independently per CRTC; per-CRTC metadata association remains open.
+
+### KMS and multi-CRTC constraints
+
+- The current non-atomic modesetting path uses `drmModePageFlip()`; it cannot
+  atomically commit connector HDR metadata. Metadata-bearing direct flips
+  require atomic KMS or an explicitly designed safe fallback.
+- Direct flips are submitted as independent commits for active CRTCs. If a
+  later CRTC fails after an earlier commit was queued, the earlier commit is
+  not rolled back by the current error path. v1 must define a policy for
+  partial multi-CRTC success before implementation.
+- No metadata-bearing request may silently fall back to an untagged copy while
+  HDR signaling remains effective.
+
+These are design blockers and test requirements, not wire-ABI approval or
+implementation authorization.
