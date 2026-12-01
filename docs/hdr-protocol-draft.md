@@ -219,7 +219,7 @@ The API must distinguish:
 
 The last item is **not** part of the persistent output configuration. The owner-approved authority is the compositor that has negotiated the color-managed handoff; the Xserver validates and binds its metadata atomically to the physical presentation. Dynamic metadata is deferred from v1. The mixed SDR/HDR aggregation policy remains open. A preferred one-shot companion request for Present association is proposed in §9, but its exact ABI and internal Present-to-DDX plumbing remain open. Do not add a mutable per-output "current frame metadata" setter or infer final-frame metadata by copying EDID or a source window's metadata.
 
-This is an approved API direction, not wire-ABI approval or implementation authorization. The durable owner-decision record is `metux/wormhole-0` PR #4 (`decisions/2026-11-30--hdr-versioned-output-configuration-api.md`). The XTS test plan should eventually cover capability discovery, valid/invalid configuration requests, unsupported combinations, atomic failure/rollback and state readback. Those live protocol tests remain gated by `XTS_HDR=1` until a real HDR-capable Xserver is available.
+This is an approved API direction, not wire-ABI approval or implementation authorization. The durable owner-decision record is `metux/wormhole-0:master/decisions/2026-11-30--hdr-versioned-output-configuration-api.md`. The XTS test plan should eventually cover capability discovery, valid/invalid configuration requests, unsupported combinations, atomic failure/rollback and state readback. Those live protocol tests remain gated by `XTS_HDR=1` until a real HDR-capable Xserver is available.
 
 
 ## 8. Final composed-frame metadata authority (owner-approved direction, 2026-12-01)
@@ -368,7 +368,7 @@ approved.
 ## 10. Current-source audit constraints (2026-12-01)
 
 The normative source audit is recorded in
-`metux/wormhole-0:X11LIBRE_HDR_COLOR_MANAGEMENT_SPEC.md` §30.47.
+`metux/wormhole-0:master/X11LIBRE_HDR_COLOR_MANAGEMENT_SPEC.md` §§30.47–30.49.
 The following details refine §9 and must be preserved by later protocol and
 implementation work.
 
