@@ -5,7 +5,7 @@
 This document describes the Go testbed's role and records the currently approved
 color-pipeline decisions plus the remaining owner decision gates. The normative
 technical working document is
-`metux/wormhole-0:X11LIBRE_HDR_COLOR_MANAGEMENT_SPEC.md`; that specification
+`metux/wormhole-0:master/X11LIBRE_HDR_COLOR_MANAGEMENT_SPEC.md`; that specification
 and explicit owner decisions take precedence over this summary.
 
 ## 1. Scope and repository boundaries
@@ -251,7 +251,7 @@ rules, frame token and Present association mechanism, and wire ABI. This
 decision is not implementation authorization.
 
 Durable decision record:
-metux/wormhole-0:decisions/2026-12-01--hdr-final-frame-metadata-authority.md.
+metux/wormhole-0:master/decisions/2026-12-01--hdr-final-frame-metadata-authority.md.
 
 
 ## 9. Proposed v1 Present companion request for final-frame metadata
