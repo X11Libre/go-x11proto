@@ -689,6 +689,15 @@ func (c *X11Conn) Close() {
 	c.closeWithError(nil)
 }
 
+// ReadFDs consumes descriptors received on this connection in FIFO order.
+// The count must come from the corresponding protocol reply. X11 does not
+// associate ancillary descriptor groups with individual requests or replies,
+// so callers must serialize consumption across the connection. The caller
+// owns and must close every returned descriptor.
+func (c *X11Conn) ReadFDs(count int) ([]int, error) {
+	return c.conn.ReadFDs(count)
+}
+
 // requestFDProvider is implemented by requests that carry Unix file descriptors.
 type requestFDProvider interface {
 	FileDescriptors() []int
